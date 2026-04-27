@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fishing In The Deep</title>
+    <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background: #0b1a2a;
+            overflow: hidden;
+            font-family: Arial, sans-serif;
+        }
+
+        #gameContainer {
+            width: 100%;
+            height: 100%;
+        }
+    </style>
+</head>
+
+<body>
+    <div id="gameContainer"></div>
+    <script>
+        class BootScene extends Phaser.Scene {
+            constructor() { super('Boot'); } preload() {
+                // Load sprite atlas and audio
+                this.load.image('atlas', 'assets/sprite/art.webp');
+                this.load.audio('bgm', 'assets/sounds/background_music.mp3');
+            }
+            create() {
+                // Start main menu
+                this.scene.start('Menu');
+            }
+        }
+        class MenuScene extends Phaser.Scene {
+            constructor() { super('Menu'); } create() {
+                // Background music
+                this.sound.play('bgm', { loop: true, volume: 0.3 });
+                // Initial player state
+                this.registry.set('coins', 100);
+                this.registry.set('maxFish', 6);
+                this.registry.set('maxDepth', 5);
+                this.registry.set('round', 1); const { width, height } = this.scale;
+                // Title
+                this.add.text(width / 2, height * 0.2, "Fishing In The Deep", { fontSize: '28px', color: '#ffffff' }).setOrigin(0.5);
+                // Start button
+                const btn = this.add.text(width / 2, height * 0.5, "PLAY", { fontSize: '24px', backgroundColor: '#1e88e5', padding: { x: 20, y: 10 } }).setOrigin(0.5).setInteractive();
+                btn.on('pointerdown', () => {
+                    // Transition to game scene
+                    this.scene.start('Game');
+                });
+            }
+        } class GameScene extends Phaser.Scene {
+            constructor() { super('Game'); } create() {
+                const { width, height } = this.scale;
+                // Retrieve state
+                this.coins = this.registry.get('coins');
+                this.maxFish = this.registry.get('maxFish');
+                this.maxDepth = this.registry.get('maxDepth');
+                this.round = this.registry.get('round');
+                this.caught = 0; this.isFishing = false;
+                // UI: coin text
+                this.coinText = this.add.text(10, 10, "🪙 " + this.coins, { fontSize: '20px', color: '#fff' });
+                // Gauge
+                this.gauge = this.add.graphics(); this.gauge.fillStyle(0xffffff); this.gauge.fillRect(width * 0.2, height * 0.8, width * 0.6, 6);
+                this.pointerX = width * 0.2; this.pointerDir = 1;
+                this.pointer = this.add.circle(this.pointerX, height * 0.8, 8, 0xff0000);
+                // Play button
+                this.playBtn = this.add.text(width / 2, height * 0.9, "CAST", { fontSize: '20px', backgroundColor: '#43a047', padding: { x: 20, y: 10 } }).setOrigin(0.5).setInteractive(); this.playBtn.on('pointerdown', () => this.cast());
+                // Hook
+                this.hook = this.add.rectangle(width / 2, 0, 6, 20, 0xffffff);
+            }
+            update() {
+                // Move gauge pointer in pendulum motion
+                if (!this.isFishing) { this.pointerX += this.pointerDir * 2; const min = this.scale.width * 0.2; const max = this.scale.width * 0.8; if (this.pointerX >= max || this.pointerX <= min) { this.pointerDir *= -1; } this.pointer.x = this.pointerX; }
+            } cast() {
+                if (this.isFishing) return; this.isFishing = true;
+                // Determine depth based on pointer
+                const minDepth = this.maxDepth - 2; const percent = (this.pointer.x - this.scale.width * 0.2) / (this.scale.width * 0.6); this.depth = minDepth + percent * 2; this.playBtn.setVisible(false);
+                // Start hook movement down
+                this.tweens.add({ targets: this.hook, y: this.scale.height * 0.6, duration: 1000, onComplete: () => this.startCatch() });
+            } startCatch() {
+                // Brief pause
+                this.time.delayedCall(this.round === 1 ? 2000 : 500, () => {
+                    // Move hook up and allow catching
+                    this.tweens.add({ targets: this.hook, y: 0, duration: 1500, onUpdate: () => this.tryCatch(), onComplete: () => this.finishRound() });
+                });
+            } tryCatch() {
+                // Random fish catch simulation
+                if (this.caught < this.maxFish && Math.random() < 0.02) {
+                    this.caught++;
+                    // Add coins per fish
+                    this.coins += Phaser.Math.Between(5, 20);
+                    // Visual feedback
+                    const txt = this.add.text(this.hook.x, this.hook.y, "+🐟", { fontSize: '16px', color: '#ffeb3b' }).setOrigin(0.5); this.tweens.add({ targets: txt, y: txt.y - 30, alpha: 0, duration: 500, onComplete: () => txt.destroy() });
+                }
+            } finishRound() {
+                // Update state
+                this.registry.set('coins', this.coins); this.registry.set('round', this.round + 1); if (this.round >= 3) {
+                    // Go to game over
+                    this.scene.start('GameOver');
+                } else {
+                    // Restart game scene for next round
+                    this.scene.start('Game');
+                }
+            }
+        } class GameOverScene extends Phaser.Scene {
+            constructor() { super('GameOver'); } create() {
+                const { width, height } = this.scale; const coins = this.registry.get('coins');
+                // Show result
+                this.add.text(width / 2, height * 0.4, "Game Over\n🪙 " + coins, { fontSize: '26px', align: 'center', color: '#fff' }).setOrigin(0.5);
+                // Restart button
+                const btn = this.add.text(width / 2, height * 0.7, "RESTART", { fontSize: '22px', backgroundColor: '#e53935', padding: { x: 20, y: 10 } }).setOrigin(0.5).setInteractive(); btn.on('pointerdown', () => {
+                    // Restart whole flow
+                    this.scene.start('Menu');
+                });
+            }
+        } const config = {
+            type: Phaser.AUTO, parent: 'gameContainer', backgroundColor: '#0b1a2a', scale: {
+                // Responsive scaling
+                mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH, width: 360, height: 640
+            }, scene: [BootScene, MenuScene, GameScene, GameOverScene]
+        }; new Phaser.Game(config); </script>
+</body>
+
+</html>
